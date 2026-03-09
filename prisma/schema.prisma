@@ -1,0 +1,214 @@
+// This is your Prisma schema file
+// POS System Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// User/Employee Model
+// ============================================
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String // Will be hashed using bcrypt
+  name      String
+  role      Role     @default(CASHIER)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  transactions Transaction[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  CASHIER
+}
+
+// ============================================
+// Category Model
+// ============================================
+model Category {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  products Product[]
+
+  @@index([name])
+  @@map("categories")
+}
+
+// ============================================
+// Warehouse Model
+// ============================================
+model Warehouse {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  location  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  inventory Inventory[]
+
+  @@map("warehouses")
+}
+
+// ============================================
+// Product Model
+// ============================================
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  sku         String   @unique
+  barcode     String?  @unique
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  costPrice   Decimal  @db.Decimal(10, 2)
+  categoryId  String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  category         Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  inventory        Inventory[]
+  transactionItems TransactionItem[]
+
+  @@index([sku])
+  @@index([barcode])
+  @@index([categoryId])
+  @@index([name])
+  @@map("products")
+}
+
+// ============================================
+// Inventory Model
+// ============================================
+model Inventory {
+  id          String   @id @default(uuid())
+  productId   String
+  warehouseId String
+  quantity    Int      @default(0)
+  minStock    Int      @default(0) // Minimum stock level for alerts
+  maxStock    Int? // Maximum stock level (optional)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, warehouseId])
+  @@index([productId])
+  @@index([warehouseId])
+  @@index([quantity]) // For low stock queries
+  @@map("inventory")
+}
+
+// ============================================
+// Transaction Model
+// ============================================
+model Transaction {
+  id            String            @id @default(uuid())
+  cashierId     String
+  totalAmount   Decimal           @db.Decimal(10, 2)
+  discount      Decimal           @default(0) @db.Decimal(10, 2)
+  tax           Decimal           @default(0) @db.Decimal(10, 2)
+  paymentMethod PaymentMethod
+  status        TransactionStatus @default(PENDING)
+  notes         String?
+  createdAt     DateTime          @default(now())
+  completedAt   DateTime?
+  updatedAt     DateTime          @updatedAt
+
+  // Relations
+  cashier User              @relation(fields: [cashierId], references: [id])
+  items   TransactionItem[]
+
+  @@index([cashierId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([completedAt])
+  @@map("transactions")
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  MOBILE
+  BANK_TRANSFER
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+// ============================================
+// Transaction Item Model
+// ============================================
+model TransactionItem {
+  id            String  @id @default(uuid())
+  transactionId String
+  productId     String
+  quantity      Int
+  price         Decimal @db.Decimal(10, 2) // Price at time of sale
+  subtotal      Decimal @db.Decimal(10, 2) // quantity * price
+
+  // Relations
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  product     Product     @relation(fields: [productId], references: [id])
+
+  @@index([transactionId])
+  @@index([productId])
+  @@map("transaction_items")
+}
+
+// ============================================
+// Stock Transfer Model (for warehouse transfers)
+// ============================================
+model StockTransfer {
+  id            String              @id @default(uuid())
+  productId     String
+  fromWarehouse String
+  toWarehouse   String
+  quantity      Int
+  initiatedBy   String // User ID who initiated transfer
+  status        StockTransferStatus @default(PENDING)
+  notes         String?
+  createdAt     DateTime            @default(now())
+  completedAt   DateTime?
+  updatedAt     DateTime            @updatedAt
+
+  @@index([productId])
+  @@index([fromWarehouse])
+  @@index([toWarehouse])
+  @@index([status])
+  @@map("stock_transfers")
+}
+
+enum StockTransferStatus {
+  PENDING
+  IN_TRANSIT
+  COMPLETED
+  CANCELLED
+}
